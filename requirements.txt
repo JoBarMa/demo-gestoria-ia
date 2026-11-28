@@ -1,0 +1,9 @@
+anthropic>=0.80
+streamlit>=1.40
+python-dotenv>=1.0
+pandas>=2.2
+pydantic>=2.7
+reportlab>=4.2
+pillow>=10.4
+pypdfium2>=4.30
+pytest>=8.3
