@@ -86,16 +86,37 @@ comproven que el motor dona el mateix resultat.
 - **Un client particular sense retenció** (F2026-005). Fa que el 130 surti positiu i ensenya com hi entren les
   retencions.
 
+## Fitxers oficials del 303 i del 130 (no es presenten)
+
+A la pestanya **Trimestre** hi ha dos botons que descarreguen el 303 i el 130 en el format oficial d'importació de
+l'AEAT (*diseño de registro*: text d'amplada fixa, ISO-8859-1). **L'app no es connecta a Hisenda ni presenta res.**
+El fitxer es pot importar al formulari del model a la Seu electrònica (botó «Importar»), revisar-lo allà i, si un
+professional ho decideix, presentar-lo des d'allà.
+
+- Codi: `aeat/fitxers.py`. Les posicions de cada camp són a `aeat/dissenys.py`, generat amb
+  `aeat/genera_dissenys.py` a partir dels fulls oficials (sede.agenciatributaria.gob.es → Diseños de registro):
+  303 de 2026 (`DR303e26v101.xlsx`, pàgines 01 i 03, i DID si hi ha IBAN) i 130 (`DR130e15v12.xls`).
+- Tipus de declaració. 303: I (ingrés), U (domiciliació, si s'indica IBAN), C (a compensar), D (devolució al 4T amb
+  IBAN), N (resultat zero). 130: I, U o N.
+- Marques d'identificació del 303 (posicions 109-130): territori comú, només règim general, sense REDEME, criteri de
+  caixa, prorrata, concurs ni SII. Al 4T: no exonerat del 390 i volum d'operacions diferent de zero. **A VALIDAR**
+  per a cada client real.
+- El nom s'escriu com «COGNOMS NOM», suposant que la primera paraula del nom del client és el nom de pila.
+- Els camps de l'entitat desenvolupadora (versió del programa i NIF) són per a programari homologat: aquí la versió és
+  `0100` i el NIF queda en blanc.
+- `tests/test_aeat.py` comprova les posicions i que, rellegint el fitxer, cada casella dona el mateix import que el
+  motor fiscal.
+
 ## Supòsits fiscals a validar
 
 Tots aquests punts són per a l'expert. Al codi, els números de casella dubtosos porten el comentari `# A VALIDAR` i a la
 pantalla surten marcats amb 🟠.
 
-1. **Caselles del 303 per tipus (01-09).** S'ha fet servir 4 % → 01/02/03, 10 % → 04/05/06 i 21 % → 07/08/09. El
-   disseny de 2023 va afegir files (150-155) i cal confirmar l'assignació en el disseny vigent de 2026. Les caselles
-   de totals (27, 28, 29, 45, 46, 64-71) també convé revisar-les.
-2. **Caselles del 130 de la secció III (12-19).** La numeració i el flux s'han de confirmar amb el disseny vigent. Les
-   caselles 01-07 són les de la secció I.
+1. **Caselles del 303.** Comprovades amb el disseny de registre oficial de 2026 (DR303e26v101): 4 % → 01/02/03,
+   10 % → 04/05/06, 21 % → 07/08/09 (la casella de tipus porta la constant 00400 / 01000 / 02100). Les files 150-155
+   i 165-167 són addicionals i queden a zero. Totals: 27, 28, 29, 45, 46, 64, 65, 66, 110 / 78 / 87, 69 i 71.
+2. **Caselles del 130.** Comprovades amb el disseny de registre vigent (DR130e15v12, v1.2): secció I 01-07, secció
+   III 12-19.
 3. **Obligació de presentar el 130.** Un professional no ha de presentar-lo si almenys el 70 % dels ingressos de l'any
    anterior van tenir retenció (art. 109.1 RIRPF). Amb aquestes dades (95 % amb retenció), la clienta probablement
    n'estaria exempta. La demo el calcula igualment per ensenyar-ne el mecanisme.
@@ -122,7 +143,8 @@ pantalla surten marcats amb 🟠.
 13. **Retenció del 7 % per als professionals que comencen** (els tres primers anys). Les regles hi són, però la demo fa
     servir el 15 %.
 14. **303 negatiu.** Es mostra com a «a compensar», sense devolució fins al 4t trimestre. Les quotes a compensar de
-    períodes anteriors (casella 67) són 0 a la demo.
+    períodes anteriors (caselles 110 / 78 / 87) són 0 a la demo; si n'hi ha, només se n'aplica fins a deixar el
+    resultat a zero i la resta passa a la 87.
 15. **Arrodoniment.** Cada quota es llegeix tal com surt a la factura i les caselles són sumes de quotes, no base
     total × tipus. Cal confirmar si interessa recalcular.
 16. **Data de meritació = data de la factura.** No es tracten els cobraments anticipats ni el criteri de caixa.
@@ -139,6 +161,7 @@ chat.py           xat amb eines (consulta_sql, resultats_trimestre)
 demo.py           càrrega de les dades de demo
 check_demo.py     comprovacions amb l'API (lectura i xat)
 tax/              motor fiscal: rules_2026.py, model_303.py, model_130.py, books.py
+aeat/             fitxers oficials 303/130 (fitxers.py) i posicions del disseny de registre (dissenys.py)
 fake_data/        generate.py (factures inventades) i expected.json
 tests/            pytest
 ```

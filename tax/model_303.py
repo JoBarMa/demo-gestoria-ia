@@ -4,9 +4,9 @@ Només operacions interiors: IVA meritat per tipus (factures emeses) i IVA supor
 interiors corrents (factures rebudes deduïbles). Fora d'abast: intracomunitàries, importacions, inversió del
 subjecte passiu, béns d'inversió, prorrata, recàrrec d'equivalència, compensacions de trimestres anteriors.
 
-Números de casella: els totals (27, 28, 29, 45, 46, 64, 65, 66, 67, 69, 71) són els del disseny vigent de l'AEAT.
-Les files per tipus (01-09) estan marcades «A VALIDAR»: el disseny de 2023 va afegir files (150-155) i cal
-confirmar quina fila correspon a cada tipus en el disseny de 2026.
+Números de casella comprovats amb el disseny de registre oficial de 2026 (DR303e26v101): les files 01/04/07 són les
+del 4 / 10 / 21 % (la casella de tipus porta la constant 00400 / 01000 / 02100), i les files 150-155 i 165-167 són
+files addicionals que aquí queden a zero. Les quotes a compensar de períodes anteriors van a 110 / 78 / 87.
 """
 from __future__ import annotations
 
@@ -17,9 +17,9 @@ from .rules_2026 import TIPUS_IVA
 
 # tipus d'IVA -> (casella base, casella tipus, casella quota)
 FILES_MERITAT = {
-    Decimal("4"): ("01", "02", "03"),    # A VALIDAR
-    Decimal("10"): ("04", "05", "06"),   # A VALIDAR
-    Decimal("21"): ("07", "08", "09"),   # A VALIDAR
+    Decimal("4"): ("01", "02", "03"),
+    Decimal("10"): ("04", "05", "06"),
+    Decimal("21"): ("07", "08", "09"),
 }
 
 DESCRIPCIONS = {
@@ -40,11 +40,13 @@ DESCRIPCIONS = {
     "64": "Suma de resultats",
     "65": "% atribuïble a l'Administració de l'Estat",
     "66": "Atribuïble a l'Administració de l'Estat",
-    "67": "Quotes a compensar de períodes anteriors",
-    "69": "Resultat",
+    "110": "Quotes a compensar pendents de períodes anteriors",
+    "78": "Quotes a compensar de períodes anteriors aplicades en aquest període",
+    "87": "Quotes a compensar pendents per a períodes posteriors (110 − 78)",
+    "69": "Resultat de l'autoliquidació (66 − 78)",
     "71": "Resultat de la liquidació",
 }
-A_VALIDAR = {"01", "02", "03", "04", "05", "06", "07", "08", "09"}
+A_VALIDAR: set[str] = set()
 
 
 def _c(caselles, num, value, factures=()):
@@ -87,8 +89,12 @@ def calcula(factures: list[dict], quotes_a_compensar: Decimal = Decimal("0")) ->
     _c(caselles, "65", Decimal("100"))            # territori comú: 100 %
     atribuible = money(resultat * Decimal("100") / Decimal("100"))
     _c(caselles, "66", atribuible)
-    _c(caselles, "67", quotes_a_compensar)
-    r69 = atribuible - quotes_a_compensar
+    # Només es pot aplicar compensació fins a deixar el resultat a zero; la resta passa a períodes posteriors.
+    aplicades = min(money(quotes_a_compensar), max(atribuible, Decimal("0")))
+    _c(caselles, "110", quotes_a_compensar)
+    _c(caselles, "78", aplicades)
+    _c(caselles, "87", money(quotes_a_compensar) - aplicades)
+    r69 = atribuible - aplicades
     _c(caselles, "69", r69)
     _c(caselles, "71", r69)                      # sense declaració complementària (casella 70 = 0)
 

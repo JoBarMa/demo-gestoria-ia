@@ -1,7 +1,7 @@
 """Model 130 (IRPF, pagament fraccionat), estimació directa. Imports ACUMULATS des de l'1 de gener.
 
 Secció I (activitats econòmiques en estimació directa) i secció III (total liquidació).
-Caselles 01-07 segons el disseny vigent de l'AEAT; 12-19 marcades «A VALIDAR».
+Caselles comprovades amb el disseny de registre oficial vigent (DR130e15v12): secció I 01-07, secció III 12-19.
 
 Ingressos computables: base imposable de les factures emeses (sense IVA).
 Despeses deduïbles: base de les factures rebudes deduïbles a l'IRPF, més l'IVA que NO es pot deduir al 303
@@ -32,7 +32,7 @@ DESCRIPCIONS = {
     "18": "A deduir: resultat d'autoliquidacions anteriors del mateix trimestre (complementària)",
     "19": "Resultat de l'autoliquidació (17 − 18)",
 }
-A_VALIDAR = {"12", "13", "14", "15", "16", "17", "18", "19"}
+A_VALIDAR: set[str] = set()
 
 
 def despesa_irpf(f: dict) -> Decimal:

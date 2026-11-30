@@ -13,6 +13,7 @@ import db
 import demo
 import trimestre
 import validate
+from aeat import fitxers as aeat_fitxers
 from config import MODEL, te_clau
 from tax.books import llibre_despeses, llibre_ingressos
 from tax.rules_2026 import CATEGORIES, deductibilitat
@@ -216,6 +217,26 @@ with tab_trim:
             if Decimal(at["total"]):
                 st.caption(f"Atencions a clients: {euros(at['total'])} (límit de l'1 % dels ingressos: {euros(at['limit'])}).")
         st.caption("🟠 A VALIDAR: número de casella o regla pendent de revisió per un expert (vegeu el README).")
+        st.divider()
+        st.markdown("### Fitxers oficials per importar a la Seu de l'AEAT")
+        st.info("L'app **no presenta res a Hisenda**. Genera el fitxer en el format oficial de l'AEAT (diseño de registro). "
+                "Un professional el pot importar al formulari del model a la Seu electrònica (botó «Importar»), revisar-lo "
+                "i decidir allà si el presenta.")
+        iban = st.text_input("IBAN per domiciliar el pagament (opcional)", placeholder="ES00 0000 0000 0000 0000 0000",
+                             help="Si l'omples, el tipus de declaració passa a «U» (domiciliació). Si no, «I» (ingrés).").strip() or None
+        try:
+            f303 = aeat_fitxers.fitxer_303(r["303"], client["nif"], client["nom"], int(any_), int(trim), iban)
+            f130 = aeat_fitxers.fitxer_130(r["130"], client["nif"], client["nom"], int(any_), int(trim), iban)
+        except ValueError as e:
+            st.error(f"No s'ha pogut generar el fitxer: {e}")
+        else:
+            b1, b2 = st.columns(2)
+            b1.download_button("Descarregar fitxer oficial del 303 (no es presenta)", f303,
+                               file_name=f"303_{any_}_{trim}T.txt", mime="text/plain")
+            b2.download_button("Descarregar fitxer oficial del 130 (no es presenta)", f130,
+                               file_name=f"130_{any_}_{trim}T.txt", mime="text/plain")
+            st.caption("Dissenys de registre usats: 303 de 2026 (DR303e26v101) i 130 versió 1.2 (DR130e15v12). "
+                       "Abans d'importar-lo, comprova que el NIF i el nom són els del titular.")
         st.divider()
         st.markdown("### Llibres registre del trimestre")
         li, ld = llibre_ingressos(r["factures_trimestre"]), llibre_despeses(r["factures_trimestre"])
