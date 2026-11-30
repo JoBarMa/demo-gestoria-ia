@@ -1,9 +1,14 @@
-"""Genera l'empresa inventada i les factures inventades del 1r trimestre de 2026 (PDF i fotos simulades),
-i `expected.json` amb les dades exactes de cada factura i el resultat esperat del 303 i el 130.
+"""Genera 4 autònoms inventats i les seves factures de 2025 i 2026 (PDF i fotos simulades), i `expected.json` amb les
+dades exactes de cada factura i el resultat esperat del 303 i el 130 de cada trimestre.
+
+- 2025 1T … 2026 3T: es carreguen a l'app ja llegides (dades exactes).
+- 2026 4T (octubre i novembre): queden només en PDF/foto, per pujar-les a la demo i que la IA les llegeixi en directe.
+  Inclouen trampes: una factura duplicada i un tiquet fotografiat.
+- La Laia, 1r trimestre de 2026: la llista feta a mà de sempre (la fan servir els tests).
 
 Tot és fictici: noms inventats i NIF/CIF vàlids de format (dígit de control correcte) però inexistents.
 
-    python fake_data/generate.py         -> data/demo_invoices/*.pdf|*.jpg + fake_data/expected.json
+    python fake_data/generate.py   -> data/demo_invoices/<usuari>/<període>/*.pdf|*.jpg + fake_data/expected.json
 """
 from __future__ import annotations
 
@@ -23,7 +28,9 @@ ROOT = Path(__file__).resolve().parent.parent
 OUT = ROOT / "data" / "demo_invoices"
 EXPECTED = Path(__file__).resolve().parent / "expected.json"
 
-ANY, TRIMESTRE = 2026, 1
+PERIODES_CARREGATS = [(2025, 1), (2025, 2), (2025, 3), (2025, 4), (2026, 1), (2026, 2), (2026, 3)]
+PERIODE_PUJAR = (2026, 4)          # es genera fins al 30 de novembre
+FI_PUJAR = "2026-11-30"
 
 
 def m(x) -> Decimal:
@@ -40,15 +47,16 @@ def data_es(iso: str) -> str:
     return f"{dd}/{mo}/{y}"
 
 
-# ---------- l'autònoma inventada ----------
-CLIENT = {
-    "nom": "Laia Ferrer Inventada",
-    "nif": "12345678Z",
-    "activitat": "Disseny gràfic (epígraf IAE 399, professionals)",
-    "adreca": "Carrer de la Imaginació, 12, 3r 2a · 08012 Barcelona",
-    "email": "hola@laiaferrer.example",
-    "iban": "ES00 0000 0000 0000 0000 0000",
-}
+# ---------- NIF i CIF inventats amb el dígit de control correcte ----------
+def dni(n: int) -> str:
+    return f"{n:08d}{'TRWAGMYFPDXBNJZSQVHLCKE'[n % 23]}"
+
+
+def cif(lletra: str, num7: str) -> str:
+    d = [int(c) for c in num7]
+    a = sum(d[1::2]); b = sum(sum(divmod(x * 2, 10)) for x in d[0::2])
+    return f"{lletra}{num7}{(10 - (a + b) % 10) % 10}"
+
 
 # ---------- clients de la Laia (factures emeses) ----------
 CLIENTS = {
@@ -111,27 +119,199 @@ NO_DEDUIBLE_IVA = {"R14", "R15"}        # àpat amb client (art. 96 LIVA) i tiqu
 NO_DEDUIBLE_IRPF = {"R15"}              # tiquet d'un esmorzar propi
 
 
-def factura_dict(row) -> dict:
-    fid, tipus, who, num, data, concepte, cat, base, iva, ret, _tpl, simpl, fmt = row
-    nom, nif, adr = (CLIENTS if tipus == "emesa" else PROV)[who]
-    base = m(base)
-    quota = m(base * iva / 100)
-    retencio = m(base * ret / 100)
+
+# Més contraparts per als altres autònoms (i per a la Laia la resta de trimestres)
+CLIENTS.update({
+    "agencia": ("Agència Digital Imaginària SL", cif("B", "9000006"), "Carrer dels Píxels, 18 · 08013 Barcelona"),
+    "clinica": ("Clínica Fictícia SL", cif("B", "9000007"), "Avinguda de la Salut, 50 · 08036 Barcelona"),
+    "hotel": ("Hotel Imaginari SL", cif("B", "9000008"), "Passeig Marítim Inventat, 1 · 08860 Castelldefels"),
+    "traduccions": ("Traduccions Inventades SL", cif("B", "9000009"), "Carrer de les Llengües, 9 · 08010 Barcelona"),
+    "museu": ("Fundació Museu de Prova", cif("G", "9000010"), "Plaça de l'Art Fictici, 2 · 08001 Barcelona"),
+    "boda1": ("Anna Casals Exemple", dni(22334455), "Carrer del Sí, 4 · 08025 Barcelona"),
+    "boda2": ("Jordi Mas Prova", dni(33445566), "Carrer de les Aliances, 11 · 17002 Girona"),
+    "boda3": ("Clara Roig Inventada", dni(44556677), "Carrer del Ram, 7 · 08720 Vilafranca"),
+    "particular2": ("Elena Font Demo", dni(55667788), "Carrer de la Prova, 3 · 08029 Barcelona"),
+})
+PROV.update({
+    "coworking": ("Coworking Imaginari SL", cif("B", "9100013"), "Carrer del Treball, 40 · 08005 Barcelona"),
+    "hosting": ("Servidors Ficticis SL", cif("B", "9100014"), "Carrer del Núvol, 21 · 46001 València"),
+    "formacio": ("Acadèmia Inventada SL", cif("B", "9100015"), "Carrer de l'Aprenentatge, 6 · 08006 Barcelona"),
+    "tren": ("Ferrocarrils de Mentida SA", cif("A", "9100016"), "Estació Imaginària, s/n · 08014 Barcelona"),
+    "laboratori": ("Laboratori Fotogràfic Fictici SL", cif("B", "9100017"), "Carrer de la Llum, 15 · 08012 Barcelona"),
+    "estudi": ("Estudi de Lloguer Inventat SL", cif("B", "9100018"), "Carrer del Flaix, 3 · 08018 Barcelona"),
+    "tradsoft": ("Eines de Traducció Demo SL", cif("B", "9100019"), "Carrer dels Glossaris, 12 · 28010 Madrid"),
+    "publicitat": ("Anuncis Ficticis SL", cif("B", "9100020"), "Carrer del Clic, 8 · 08011 Barcelona"),
+})
+
+# ---------- els 4 autònoms ----------
+# ret: retenció d'IRPF que els seus clients empresa els practiquen (0 = activitat empresarial, sense retenció)
+AUTONOMS = [
+    {"usuari": "laia", "nom": "Laia Ferrer Inventada", "nif": "12345678Z", "color": "#1d3557",
+     "activitat": "Disseny gràfic (epígraf IAE 399, professionals)", "ret": 15,
+     "adreca": "Carrer de la Imaginació, 12, 3r 2a · 08012 Barcelona", "email": "hola@laiaferrer.example",
+     "iban": "ES00 0000 0000 0000 0000 0000",
+     "clients": ["cafes", "editorial", "festival", "botiga", "startup", "particular"], "ingres": (600, 3200), "n_ingressos": (4, 7),
+     "concepte": ["Identitat visual", "Disseny de cartells", "Maquetació de catàleg", "Disseny de packaging", "Il·lustracions per a xarxes",
+                  "Disseny de cobertes", "Manual de marca", "Disseny de fulletons"],
+     "fixes": [("lloguer", "lloguer", "600.00", 21, 19, "Lloguer del despatx", "classica", "mensual"),
+               ("pixelsoft", "programari", "62.00", 21, 0, "Subscripció Pixelsoft Studio", "moderna", "mensual"),
+               ("telecom", "telefonia_internet", "41.32", 21, 0, "Fibra i mòbil", "moderna", "mensual"),
+               ("nuvol", "programari", "36.00", 21, 0, "Núvol Ofimàtic Pro (trimestral)", "minimal", "trimestral"),
+               ("assessors", "assessoria", "270.00", 21, 0, "Assessorament fiscal i comptable", "minimal", "trimestral")],
+     "variables": [("papereria", "material_oficina", (40, 120), 21, "Material d'oficina", "classica"),
+                   ("tinta", "material_oficina", (80, 200), 21, "Paper i proves d'impressió", "doscol"),
+                   ("llibreria", "formacio_llibres", (20, 45), 4, "Llibre de disseny", "doscol"),
+                   ("restaurant", "atencions_clients", (45, 90), 10, "Dinar de treball amb client", "classica")]},
+    {"usuari": "marc", "nom": "Marc Soler Fictici", "nif": dni(23456789), "color": "#2a9d8f",
+     "activitat": "Programació informàtica (epígraf IAE 763, professionals)", "ret": 15,
+     "adreca": "Carrer del Codi, 8, 1r · 08018 Barcelona", "email": "marc@solerdev.example", "iban": "ES00 0000 0000 0000 0000 0001",
+     "clients": ["startup", "botiga", "agencia", "clinica"], "ingres": (1800, 6000), "n_ingressos": (2, 4),
+     "concepte": ["Desenvolupament de botiga en línia", "Manteniment de l'aplicació", "Integració de pagaments", "Panell d'administració",
+                  "Migració de servidors", "Aplicació mòbil (fase)", "Auditoria de rendiment"],
+     "fixes": [("coworking", "lloguer", "180.00", 21, 0, "Quota de coworking", "moderna", "mensual"),
+               ("hosting", "programari", "24.90", 21, 0, "Servidor virtual i dominis", "minimal", "mensual"),
+               ("telecom", "telefonia_internet", "35.54", 21, 0, "Mòbil i dades", "moderna", "mensual"),
+               ("assessors", "assessoria", "240.00", 21, 0, "Assessorament fiscal i comptable", "minimal", "trimestral")],
+     "variables": [("tecno", "equips_informatics", (60, 290), 21, "Material informàtic", "minimal"),
+                   ("formacio", "formacio_llibres", (90, 250), 21, "Curs en línia", "classica"),
+                   ("tren", "transport", (25, 80), 10, "Bitllet de tren (reunió amb client)", "moderna"),
+                   ("restaurant", "atencions_clients", (40, 80), 10, "Dinar de treball amb client", "classica")]},
+    {"usuari": "nuria", "nom": "Núria Puig Imaginària", "nif": dni(34567890), "color": "#9b2226",
+     "activitat": "Fotografia (epígraf IAE 973.1, activitat empresarial: sense retenció)", "ret": 0,
+     "adreca": "Carrer del Diafragma, 21, baixos · 08012 Barcelona", "email": "estudi@nuriapuig.example", "iban": "ES00 0000 0000 0000 0000 0002",
+     "clients": ["editorial", "festival", "hotel", "museu", "boda1", "boda2", "boda3"], "ingres": (450, 2400), "n_ingressos": (3, 6),
+     "concepte": ["Reportatge fotogràfic", "Fotografia de producte", "Reportatge de casament", "Sessió de retrat", "Fotografia d'interiors",
+                  "Cobertura d'esdeveniment"],
+     "fixes": [("pixelsoft", "programari", "24.19", 21, 0, "Subscripció Pixelsoft Foto", "moderna", "mensual"),
+               ("telecom", "telefonia_internet", "41.32", 21, 0, "Fibra i mòbil", "moderna", "mensual"),
+               ("assessors", "assessoria", "210.00", 21, 0, "Assessorament fiscal i comptable", "minimal", "trimestral")],
+     "variables": [("laboratori", "material_oficina", (60, 260), 21, "Còpies i ampliacions", "doscol"),
+                   ("estudi", "lloguer", (120, 300), 21, "Lloguer d'estudi per a una sessió", "classica"),
+                   ("tren", "transport", (20, 70), 10, "Bitllet de tren (sessió fora)", "moderna"),
+                   ("publicitat", "publicitat", (50, 150), 21, "Anuncis a xarxes socials", "minimal")]},
+    {"usuari": "pau", "nom": "Pau Vidal Exemple", "nif": dni(45678901), "color": "#e76f51",
+     "activitat": "Traducció (epígraf IAE 774, professionals; alta el gener de 2025, retenció del 7 %)", "ret": 7,
+     "adreca": "Carrer dels Diccionaris, 5, 2n 1a · 17001 Girona", "email": "pau@vidaltraduccions.example", "iban": "ES00 0000 0000 0000 0000 0003",
+     "clients": ["editorial", "traduccions", "startup", "museu", "particular2"], "ingres": (300, 1900), "n_ingressos": (3, 6),
+     "concepte": ["Traducció de novel·la (lliurament)", "Traducció de web", "Traducció jurada", "Revisió de traducció", "Subtitulació",
+                  "Traducció de catàleg"],
+     "fixes": [("tradsoft", "programari", "29.00", 21, 0, "Llicència d'eina de traducció", "moderna", "mensual"),
+               ("telecom", "telefonia_internet", "29.75", 21, 0, "Fibra", "moderna", "mensual"),
+               ("assessors", "assessoria", "180.00", 21, 0, "Assessorament fiscal i comptable", "minimal", "trimestral")],
+     "variables": [("llibreria", "formacio_llibres", (25, 90), 4, "Diccionari especialitzat", "doscol"),
+                   ("formacio", "formacio_llibres", (60, 180), 21, "Curs de traducció", "classica"),
+                   ("tren", "transport", (15, 50), 10, "Bitllet de tren", "moderna")]},
+]
+
+# Primers trimestres amb una despesa grossa que deixa el 303 negatiu: el que sobra es compensa al trimestre següent.
+EXTRES = {
+    ("nuria", 2025, 1): [("formacio", "formacio_llibres", "1450.00", 21, 0, "Curs intensiu de fotografia professional", "classica")],
+    ("pau", 2025, 1): [("formacio", "formacio_llibres", "980.00", 21, 0, "Màster en traducció editorial (matrícula)", "classica"),
+                       ("tradsoft", "programari", "480.00", 21, 0, "Llicència anual d'eina de memòries de traducció", "moderna")],
+}
+
+
+def mesos(trimestre: int) -> list[int]:
+    return [3 * trimestre - 2, 3 * trimestre - 1, 3 * trimestre]
+
+
+def genera_periode(a: dict, any_: int, trim: int, rnd: random.Random, seq: dict) -> list[dict]:
+    """Factures (diccionaris) d'un autònom en un trimestre. Les dates de 2026 4T no passen del 30 de novembre."""
+    out = []
+    pujar = (any_, trim) == PERIODE_PUJAR
+    ms = [mm_ for mm_ in mesos(trim) if not (pujar and mm_ == 12)]
+    if a["usuari"] == "pau" and any_ == 2025 and trim == 1:
+        ms = [2, 3]   # alta al febrer
+
+    def dia(mes, lo=1, hi=28):
+        return f"{any_}-{mes:02d}-{rnd.randint(lo, hi):02d}"
+
+    # ingressos
+    n = rnd.randint(*a["n_ingressos"]) - (1 if pujar else 0)
+    inici_fluix = (a["usuari"], any_, trim) in EXTRES     # primer trimestre: pocs encàrrecs i una despesa grossa
+    if inici_fluix:
+        n = 1
+    dates = sorted(dia(rnd.choice(ms)) for _ in range(max(n, 1)))
+    for d in dates:
+        who = rnd.choice(a["clients"])
+        particular = CLIENTS[who][1][0].isdigit()
+        base = Decimal(rnd.randrange(a["ingres"][0], a["ingres"][1], 25))
+        if particular:
+            base = min(base, Decimal("1600"))
+        if inici_fluix:
+            base = Decimal(a["ingres"][0])
+        seq[any_] = seq.get(any_, 0) + 1
+        out.append(dict(tipus="emesa", who=who, numero=f"F{any_}-{seq[any_]:03d}", data=d, concepte=rnd.choice(a["concepte"]),
+                        categoria="serveis_professionals", base=str(base), iva=21, ret=0 if particular else a["ret"],
+                        tpl="laia", simpl=False, fmt="pdf"))
+    # despeses fixes
+    for who, cat, base, iva, ret, concepte, tpl, freq in a["fixes"]:
+        for k, mes in enumerate(ms):
+            if freq == "trimestral" and k != len(ms) - 1:
+                continue
+            nom_mes = ["gener", "febrer", "març", "abril", "maig", "juny", "juliol", "agost", "setembre", "octubre", "novembre", "desembre"][mes - 1]
+            pref = PROV[who][0].split()[0][:2].upper()
+            out.append(dict(tipus="rebuda", who=who, numero=f"{pref}-{any_ % 100}{mes:02d}-{rnd.randint(100, 999)}",
+                            data=f"{any_}-{mes:02d}-{(2 if freq == 'mensual' else 25):02d}",
+                            concepte=f"{concepte} · {nom_mes} {any_}" if freq == "mensual" else f"{concepte} · {trim}r trimestre {any_}",
+                            categoria=cat, base=base, iva=iva, ret=ret, tpl=tpl, simpl=False, fmt="pdf"))
+    # despeses variables
+    for who, cat, (lo, hi), iva, concepte, tpl in a["variables"]:
+        if rnd.random() < 0.55:
+            base = Decimal(rnd.randrange(lo * 100, hi * 100)) / 100
+            pref = PROV[who][0].split()[0][:3].upper()
+            out.append(dict(tipus="rebuda", who=who, numero=f"{pref}/{any_}/{rnd.randint(1000, 9999)}", data=dia(rnd.choice(ms)),
+                            concepte=concepte, categoria=cat, base=str(base), iva=iva, ret=0, tpl=tpl, simpl=False, fmt="pdf"))
+    for who, cat, base, iva, ret, concepte, tpl in EXTRES.get((a["usuari"], any_, trim), []):
+        out.append(dict(tipus="rebuda", who=who, numero=f"EX-{any_}-{rnd.randint(100, 999)}", data=dia(ms[0], 10, 20),
+                        concepte=concepte, categoria=cat, base=base, iva=iva, ret=ret, tpl=tpl, simpl=False, fmt="pdf"))
+    # un tiquet d'esmorzar fotografiat (no deduïble) un trimestre de cada dos, i sempre al trimestre per pujar
+    if pujar or rnd.random() < 0.5:
+        out.append(dict(tipus="rebuda", who="cafeteria", numero=f"T-{rnd.randint(1000, 9999)}", data=dia(rnd.choice(ms)),
+                        concepte="Esmorzar", categoria="dietes", base=str(Decimal(rnd.randrange(800, 1400)) / 100), iva=10, ret=0,
+                        tpl="tiquet", simpl=True, fmt="foto"))
+    # una factura de telefonia fotografiada amb el mòbil, de tant en tant
+    tel = [f for f in out if f["who"] == "telecom"]
+    if tel and rnd.random() < 0.4:
+        tel[-1]["fmt"] = "foto"
+    return out
+
+
+def factura_dict(f: dict, owner: dict, fid: str, periode: str) -> dict:
+    nom, nif, adr = (CLIENTS if f["tipus"] == "emesa" else PROV)[f["who"]]
+    base = m(f["base"])
+    quota = m(base * f["iva"] / 100)
+    retencio = m(base * f["ret"] / 100)
+    no_iva = f["categoria"] in ("atencions_clients", "dietes") or f["simpl"]
+    no_irpf = f["categoria"] == "dietes" or f["simpl"]
     return {
-        "fitxer": f"{fid}.{'jpg' if fmt == 'foto' else 'pdf'}", "tipus": tipus, "numero": num, "data": data,
-        "nif_contrapart": nif, "nom_contrapart": nom, "adreca_contrapart": adr, "concepte": concepte, "categoria": cat,
-        "base_imposable": str(base), "tipus_iva": str(m(iva)), "quota_iva": str(quota),
-        "tipus_retencio": str(m(ret)), "import_retencio": str(retencio), "total": str(base + quota - retencio),
-        "es_simplificada": simpl,
-        "deduible_iva": fid not in NO_DEDUIBLE_IVA, "deduible": fid not in NO_DEDUIBLE_IRPF,
+        "fitxer": f"{periode}_{fid}.{'jpg' if f['fmt'] == 'foto' else 'pdf'}", "tipus": f["tipus"], "numero": f["numero"], "data": f["data"],
+        "nif_contrapart": nif, "nom_contrapart": nom, "adreca_contrapart": adr, "concepte": f["concepte"], "categoria": f["categoria"],
+        "base_imposable": str(base), "tipus_iva": str(m(f["iva"])), "quota_iva": str(quota),
+        "tipus_retencio": str(m(f["ret"])), "import_retencio": str(retencio), "total": str(base + quota - retencio),
+        "es_simplificada": f["simpl"],
+        "deduible_iva": f["tipus"] == "emesa" or not no_iva, "deduible": f["tipus"] == "emesa" or not no_irpf,
+        "_owner": owner, "_tpl": f["tpl"], "_fmt": f["fmt"],
     }
+
+
+def laia_1t_2026(owner: dict) -> list[dict]:
+    """La llista feta a mà (F) amb el mateix format que genera_periode."""
+    out = []
+    for fid, tipus, who, num, data, concepte, cat, base, iva, ret, tpl, simpl, fmt in F:
+        f = factura_dict(dict(tipus=tipus, who=who, numero=num, data=data, concepte=concepte, categoria=cat, base=base, iva=iva,
+                              ret=ret, tpl=tpl, simpl=simpl, fmt=fmt), owner, fid, "2026-1T")
+        f["deduible_iva"], f["deduible"] = fid not in NO_DEDUIBLE_IVA, fid not in NO_DEDUIBLE_IRPF
+        out.append(f)
+    return out
 
 
 # ---------- dibuix de les factures en PDF ----------
 def emissor_receptor(f):
+    o = f["_owner"]
     if f["tipus"] == "emesa":
-        return (CLIENT["nom"], CLIENT["nif"], CLIENT["adreca"]), (f["nom_contrapart"], f["nif_contrapart"], f["adreca_contrapart"])
-    return (f["nom_contrapart"], f["nif_contrapart"], f["adreca_contrapart"]), (CLIENT["nom"], CLIENT["nif"], CLIENT["adreca"])
+        return (o["nom"], o["nif"], o["adreca"]), (f["nom_contrapart"], f["nif_contrapart"], f["adreca_contrapart"])
+    return (f["nom_contrapart"], f["nif_contrapart"], f["adreca_contrapart"]), (o["nom"], o["nif"], o["adreca"])
 
 
 def imports(f):
@@ -145,9 +325,9 @@ def imports(f):
 def pdf_laia(c, f):
     (en, enif, eadr), (rn, rnif, radr) = emissor_receptor(f)
     W, H = A4
-    c.setFillColor(colors.HexColor("#1d3557")); c.rect(0, H - 38 * mm, W, 38 * mm, fill=1, stroke=0)
+    c.setFillColor(colors.HexColor(f["_owner"]["color"])); c.rect(0, H - 38 * mm, W, 38 * mm, fill=1, stroke=0)
     c.setFillColor(colors.white); c.setFont("Helvetica-Bold", 22); c.drawString(20 * mm, H - 20 * mm, en.upper())
-    c.setFont("Helvetica", 9); c.drawString(20 * mm, H - 27 * mm, f"NIF {enif} · {eadr}"); c.drawString(20 * mm, H - 32 * mm, CLIENT["email"])
+    c.setFont("Helvetica", 9); c.drawString(20 * mm, H - 27 * mm, f"NIF {enif} · {eadr}"); c.drawString(20 * mm, H - 32 * mm, f["_owner"]["email"])
     c.setFillColor(colors.black); c.setFont("Helvetica-Bold", 16); c.drawString(20 * mm, H - 55 * mm, "FACTURA")
     c.setFont("Helvetica", 10)
     c.drawString(20 * mm, H - 63 * mm, f"Número: {f['numero']}"); c.drawString(20 * mm, H - 69 * mm, f"Data: {data_es(f['data'])}")
@@ -162,9 +342,9 @@ def pdf_laia(c, f):
         c.setFont("Helvetica-Bold" if k == "TOTAL" else "Helvetica", 11 if k == "TOTAL" else 10)
         c.drawString(115 * mm, y, k); c.drawRightString(W - 23 * mm, y, v); y -= 7 * mm
     c.setFont("Helvetica", 8); c.setFillColor(colors.grey)
-    c.drawString(20 * mm, 30 * mm, f"Pagament per transferència a {CLIENT['iban']} · venciment 30 dies")
+    c.drawString(20 * mm, 30 * mm, f"Pagament per transferència a {f['_owner']['iban']} · venciment 30 dies")
     if not Decimal(f["import_retencio"]):
-        c.drawString(20 * mm, 25 * mm, "Client particular: sense retenció d'IRPF.")
+        c.drawString(20 * mm, 25 * mm, "Factura sense retenció d'IRPF." if f["_owner"]["ret"] == 0 else "Client particular: sense retenció d'IRPF.")
 
 
 def pdf_classica(c, f):
@@ -282,7 +462,9 @@ def tiquet(f) -> Image.Image:
         w = dr.textlength(t, font=font(sz, b)); dr.text(((W - w) / 2, y), t, fill=(30, 30, 30), font=font(sz, b)); y += sz + 10
     y += 10; dr.text((30, y), "-" * 38, fill=(60, 60, 60), font=font(18)); y += 30
     total = Decimal(f["total"])
-    for left, right in [("1 x Cafè amb llet", "2,60"), ("1 x Entrepà truita", "6,90"), ("1 x Suc taronja", "2,60")]:
+    cafe = Decimal("2.60")
+    linies = [("1 x Cafè amb llet", eur(cafe)[:-2]), ("1 x Entrepà i suc", eur(total - cafe)[:-2])]   # sumen el total
+    for left, right in linies:
         dr.text((30, y), left, fill=(30, 30, 30), font=font(20)); dr.text((W - 30 - dr.textlength(right, font=font(20)), y), right, fill=(30, 30, 30), font=font(20)); y += 34
     dr.text((30, y), "-" * 38, fill=(60, 60, 60), font=font(18)); y += 34
     for left, right in [("Base imposable", eur(f["base_imposable"])), (f"IVA {int(Decimal(f['tipus_iva']))} %", eur(f["quota_iva"])), ("TOTAL", eur(total))]:
@@ -318,77 +500,117 @@ def render_pdf_to_image(pdf: Path) -> Image.Image:
     return page.render(scale=1.6).to_pil().convert("RGB")
 
 
-def expected_results(factures: list[dict]) -> dict:
-    """Resultat esperat calculat a part, amb sumes directes (no fa servir el motor de tax/)."""
-    em = [f for f in factures if f["tipus"] == "emesa"]
-    re_ = [f for f in factures if f["tipus"] == "rebuda"]
-    meritat = {t: {"base": sum(Decimal(f["base_imposable"]) for f in em if Decimal(f["tipus_iva"]) == t),
-                   "quota": sum(Decimal(f["quota_iva"]) for f in em if Decimal(f["tipus_iva"]) == t)} for t in (Decimal("4.00"), Decimal("10.00"), Decimal("21.00"))}
+def resultats_trimestre(fq: list[dict], acumulades: list[dict], quotes_a_compensar: Decimal, pagaments_anteriors: Decimal) -> dict:
+    """Resultat esperat d'un trimestre, calculat a part amb sumes directes (no fa servir el motor de tax/)."""
+    em = [f for f in fq if f["tipus"] == "emesa"]
+    re_ = [f for f in fq if f["tipus"] == "rebuda"]
+    meritat = {t: {"base": sum((Decimal(f["base_imposable"]) for f in em if Decimal(f["tipus_iva"]) == t), Decimal(0)),
+                   "quota": sum((Decimal(f["quota_iva"]) for f in em if Decimal(f["tipus_iva"]) == t), Decimal(0))}
+               for t in (Decimal("4.00"), Decimal("10.00"), Decimal("21.00"))}
     total_meritat = sum(v["quota"] for v in meritat.values())
-    ded = [f for f in re_ if f["deduible_iva"]]
-    base_ded = sum(Decimal(f["base_imposable"]) for f in ded)
-    quota_ded = sum(Decimal(f["quota_iva"]) for f in ded)
-    r303 = total_meritat - quota_ded
-    ingressos = sum(Decimal(f["base_imposable"]) for f in em)
-    despeses = Decimal("0")
-    atencions = Decimal("0")
-    for f in re_:
-        if not f["deduible"]:
+    ded = [f for f in re_ if f["deduible_iva"] and Decimal(f["quota_iva"]) != 0]
+    base_ded = sum((Decimal(f["base_imposable"]) for f in ded), Decimal(0))
+    quota_ded = sum((Decimal(f["quota_iva"]) for f in ded), Decimal(0))
+    r46 = total_meritat - quota_ded
+    aplicades = min(quotes_a_compensar, max(r46, Decimal(0)))
+    r69 = r46 - aplicades
+    # 130: acumulat des de l'1 de gener
+    ema = [f for f in acumulades if f["tipus"] == "emesa"]
+    ingressos = sum((Decimal(f["base_imposable"]) for f in ema), Decimal(0))
+    despeses, atencions = Decimal(0), Decimal(0)
+    for f in acumulades:
+        if f["tipus"] != "rebuda" or not f["deduible"]:
             continue
-        imp = Decimal(f["base_imposable"]) + (Decimal("0") if f["deduible_iva"] else Decimal(f["quota_iva"]))
+        imp = Decimal(f["base_imposable"]) + (Decimal(0) if f["deduible_iva"] else Decimal(f["quota_iva"]))
         if f["categoria"] == "atencions_clients":
             atencions += imp
         else:
             despeses += imp
     despeses += min(atencions, m(ingressos / 100))
     rendiment = ingressos - despeses
-    c04 = m(max(rendiment, Decimal("0")) * Decimal("0.20"))
-    retencions = sum(Decimal(f["import_retencio"]) for f in em)
-    c07 = c04 - retencions
+    c04 = m(max(rendiment, Decimal(0)) * Decimal("0.20"))
+    retencions = sum((Decimal(f["import_retencio"]) for f in ema), Decimal(0))
+    c07 = c04 - pagaments_anteriors - retencions
     return {
         "303": {"01": str(m(meritat[Decimal("4.00")]["base"])), "03": str(m(meritat[Decimal("4.00")]["quota"])),
                 "04": str(m(meritat[Decimal("10.00")]["base"])), "06": str(m(meritat[Decimal("10.00")]["quota"])),
                 "07": str(m(meritat[Decimal("21.00")]["base"])), "09": str(m(meritat[Decimal("21.00")]["quota"])),
                 "27": str(m(total_meritat)), "28": str(m(base_ded)), "29": str(m(quota_ded)), "45": str(m(quota_ded)),
-                "46": str(m(r303)), "64": str(m(r303)), "66": str(m(r303)), "69": str(m(r303)), "71": str(m(r303))},
-        "130": {"01": str(m(ingressos)), "02": str(m(despeses)), "03": str(m(rendiment)), "04": str(c04), "05": "0.00",
+                "46": str(m(r46)), "64": str(m(r46)), "66": str(m(r46)), "110": str(m(quotes_a_compensar)), "78": str(m(aplicades)),
+                "87": str(m(quotes_a_compensar - aplicades)), "69": str(m(r69)), "71": str(m(r69))},
+        "130": {"01": str(m(ingressos)), "02": str(m(despeses)), "03": str(m(rendiment)), "04": str(c04), "05": str(m(pagaments_anteriors)),
                 "06": str(m(retencions)), "07": str(m(c07)), "19": str(m(c07))},
     }
 
 
+def dibuixa(f: dict, dest: Path, seed: int) -> None:
+    tpl, fmt = f["_tpl"], f["_fmt"]
+    if tpl == "tiquet":
+        fotografia(tiquet(f), seed=seed, angle=-4.0).save(dest, quality=70)
+        return
+    pdf_path = dest.with_suffix(".pdf")
+    c = canvas.Canvas(str(pdf_path), pagesize=A4)
+    c.setTitle(f"Factura {f['numero']}")
+    PDF_TEMPLATES[tpl](c, f)
+    c.showPage(); c.save()
+    if fmt == "foto":
+        fotografia(render_pdf_to_image(pdf_path), seed=seed, angle=2.5).save(dest, quality=70)
+        pdf_path.unlink()
+
+
 def main():
-    OUT.mkdir(parents=True, exist_ok=True)
-    for p in OUT.iterdir():
-        p.unlink()
-    factures = []
-    for i, row in enumerate(F):
-        f = factura_dict(row)
-        tpl, fmt = row[10], row[12]
-        pdf_path = OUT / f"{row[0]}.pdf"
-        if tpl == "tiquet":
-            im = fotografia(tiquet(f), seed=i, angle=-4.0)
-            im.save(OUT / f["fitxer"], quality=82)
-        else:
-            c = canvas.Canvas(str(pdf_path), pagesize=A4)
-            c.setTitle(f"Factura {f['numero']}")
-            PDF_TEMPLATES[tpl](c, f)
-            c.showPage(); c.save()
-            if fmt == "foto":
-                im = fotografia(render_pdf_to_image(pdf_path), seed=i, angle=2.5)
-                im.save(OUT / f["fitxer"], quality=80)
-                pdf_path.unlink()
-        f.pop("adreca_contrapart")
-        factures.append(f)
-    expected = {
-        "client": {k: CLIENT[k] for k in ("nom", "nif", "activitat")},
-        "any": ANY, "trimestre": TRIMESTRE,
-        "factures": factures,
-        "resultats": expected_results(factures),
-        "nota": "Resultats calculats amb sumes directes a fake_data/generate.py, independents del motor de tax/.",
-    }
-    EXPECTED.write_text(json.dumps(expected, ensure_ascii=False, indent=1), encoding="utf-8")
-    print(f"{len(factures)} factures a {OUT}")
-    print(json.dumps(expected["resultats"], indent=1))
+    import shutil
+    if OUT.exists():
+        shutil.rmtree(OUT)
+    totes = {"clients": [], "periodes_carregats": [f"{a}-{t}" for a, t in PERIODES_CARREGATS],
+             "periode_per_pujar": f"{PERIODE_PUJAR[0]}-{PERIODE_PUJAR[1]}",
+             "nota": "Resultats calculats amb sumes directes a fake_data/generate.py, independents del motor de tax/. "
+                     "Les quotes a compensar del 303 s'arrosseguen d'un trimestre al següent (també d'un any a l'altre); "
+                     "la casella 05 del 130 és la suma dels 07 positius dels trimestres anteriors del mateix any."}
+    n_fitxers = 0
+    for a in AUTONOMS:
+        rnd = random.Random(f"demo-{a['usuari']}")
+        seq: dict = {}
+        factures, resultats = [], {}
+        pendent_303 = Decimal(0)
+        for any_, trim in PERIODES_CARREGATS + [PERIODE_PUJAR]:
+            periode = f"{any_}-{trim}T"
+            if (a["usuari"], any_, trim) == ("laia", 2026, 1):
+                fq = laia_1t_2026(a)
+                seq[2026] = 7
+            else:
+                fq = [factura_dict(f, a, f"{'E' if f['tipus'] == 'emesa' else 'R'}{i + 1:02d}", periode)
+                      for i, f in enumerate(genera_periode(a, any_, trim, rnd, seq))]
+            carregada = (any_, trim) != PERIODE_PUJAR
+            dir_ = OUT / a["usuari"] / periode
+            dir_.mkdir(parents=True, exist_ok=True)
+            for i, f in enumerate(fq):
+                dibuixa(f, dir_ / f["fitxer"], seed=n_fitxers)
+                n_fitxers += 1
+            if not carregada:
+                # trampa: el client reenvia una factura que ja havia enviat (amb un altre nom de fitxer)
+                dup = next(f for f in fq if f["tipus"] == "rebuda" and f["_fmt"] == "pdf")
+                shutil.copy(dir_ / dup["fitxer"], dir_ / f"{periode}_reenviada_{dup['fitxer'].split('_', 1)[1]}")
+                n_fitxers += 1
+            # resultat esperat
+            acumulades = [f for f in factures if f["data"][:4] == str(any_)] + fq
+            c05 = sum((max(Decimal(resultats[f"{any_}-{t}"]["130"]["07"]), Decimal(0)) for t in range(1, trim)), Decimal(0))
+            r = resultats_trimestre(fq, acumulades, pendent_303, c05)
+            resultats[f"{any_}-{trim}"] = r
+            pendent_303 = Decimal(r["303"]["87"]) + max(-Decimal(r["303"]["71"]), Decimal(0))
+            for f in fq:
+                f["periode"] = f"{any_}-{trim}"
+                f["carregada"] = carregada
+            factures += fq
+        for f in factures:
+            for k in ("_owner", "_tpl", "_fmt", "adreca_contrapart"):
+                f.pop(k, None)
+        totes["clients"].append({**{k: a[k] for k in ("usuari", "nom", "nif", "activitat")}, "factures": factures, "resultats": resultats})
+    EXPECTED.write_text(json.dumps(totes, ensure_ascii=False, indent=1), encoding="utf-8")
+    print(f"{n_fitxers} fitxers a {OUT}")
+    for c in totes["clients"]:
+        print(c["usuari"], len(c["factures"]), "factures ·",
+              " ".join(f"{k}: 303 {v['303']['71']} / 130 {v['130']['19']}" for k, v in c["resultats"].items()))
 
 
 if __name__ == "__main__":

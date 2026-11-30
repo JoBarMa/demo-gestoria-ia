@@ -1,7 +1,10 @@
 """Comprova els criteris d'acabat que necessiten l'API (gasta crèdit: uns cèntims).
 
-    python check_demo.py lectura   # llegeix les factures de demo amb Claude i compara camp a camp amb expected.json
-    python check_demo.py xat       # fa les 5 preguntes de prova i les compara amb la pantalla del trimestre
+    python check_demo.py lectura [usuari] [període]   # Claude llegeix un període d'un client (per defecte laia 2026-1)
+                                                      # i es compara camp a camp amb expected.json
+    python check_demo.py xat [usuari]                 # fa les preguntes de prova i les compara amb la pantalla
+
+Atenció: tots dos reinicien la base de dades local amb les dades de demo.
 """
 from __future__ import annotations
 
@@ -17,15 +20,17 @@ CAMPS = ["tipus", "numero", "data", "nif_contrapart", "concepte", "categoria", "
 NUMERICS = {"base_imposable", "tipus_iva", "quota_iva", "tipus_retencio", "import_retencio", "total"}
 
 
-def lectura():
-    print("Llegint les factures de demo amb Claude…")
-    demo.carrega_amb_ia(on_done=lambda d: print(".", end="", flush=True))
+def lectura(usuari: str = "laia", periode: str = "2026-1"):
+    print(f"Llegint amb Claude les factures de {usuari} {periode}…")
+    demo.carrega_amb_ia(usuari, periode, on_done=lambda d: print(".", end="", flush=True))
     print()
     con = db.connect()
-    exp = demo.expected()
-    per_fitxer = {f["fitxer"]: f for f in exp["factures"]}
-    docs = {d["id"]: d for d in con.execute("SELECT * FROM documents")}
-    files = [dict(r) for r in con.execute("SELECT * FROM factures")]
+    c = next(c for c in demo.expected()["clients"] if c["usuari"] == usuari)
+    per_fitxer = {f["fitxer"]: f for f in c["factures"] if f["periode"] == periode}
+    client = db.get_client_per_usuari(con, usuari)
+    docs = {d["id"]: d for d in con.execute("SELECT * FROM documents WHERE client_id = ? AND fitxer_original IN (%s)"
+                                            % ",".join("?" * len(per_fitxer)), [client["id"], *per_fitxer])}
+    files = [dict(r) for r in con.execute("SELECT * FROM factures WHERE client_id = ?", (client["id"],))]
     ok = total = 0
     errors = []
     marcades = 0
@@ -68,19 +73,20 @@ PREGUNTES = [
 ]
 
 
-def xat():
+def xat(usuari: str = "laia", periode: str = "2026-3"):
     import chat
+    demo.carrega_sense_ia()
     con = db.connect()
-    client = db.get_client(con)
-    exp = demo.expected()
-    r = trimestre.calcula(con, client["id"], exp["any"], exp["trimestre"], desa=False)
+    client = db.get_client_per_usuari(con, usuari)
+    any_, trim = map(int, periode.split("-"))
+    r = trimestre.calcula(con, client["id"], any_, trim, desa=False)
     print(f"Pantalla: 303 a ingressar {chat.euros(r['303']['a_ingressar'])} · 130 a ingressar {chat.euros(r['130']['a_ingressar'])}\n")
     for p in PREGUNTES:
         msgs = [{"role": "user", "content": p}]
         eines = []
-        resp = chat.respon(msgs, client, exp["any"], exp["trimestre"], on_tool=lambda n, i: eines.append(n))
+        resp = chat.respon(msgs, client, any_, trim, on_tool=lambda n, i: eines.append(n))
         print(f"### {p}\n[eines: {', '.join(eines)}]\n{resp}\n")
 
 
 if __name__ == "__main__":
-    {"lectura": lectura, "xat": xat}[sys.argv[1] if len(sys.argv) > 1 else "lectura"]()
+    {"lectura": lectura, "xat": xat}[sys.argv[1] if len(sys.argv) > 1 else "lectura"](*sys.argv[2:])

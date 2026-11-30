@@ -1,10 +1,37 @@
 # Demo · Gestoria amb IA
 
-Demo local d'una gestoria en línia per a autònoms, inspirada en Melso. Tot és inventat: una dissenyadora gràfica de
-Barcelona (Laia Ferrer Inventada, NIF 12345678Z) i 24 factures del **1r trimestre de 2026** (7 emeses, 17 rebudes).
+Demo d'una gestoria en línia per a autònoms, inspirada en Melso. Tot és inventat: **4 autònoms** amb factures de
+**2025 1T a 2026 3T** ja carregades, i les del **4t trimestre de 2026** (octubre i novembre) en PDF per pujar-les en
+directe.
+
+| Usuari | Autònom | Activitat | Particularitat |
+| --- | --- | --- | --- |
+| `laia` | Laia Ferrer Inventada | Disseny gràfic | Lloguer de despatx amb retenció del 19 %; 1T 2026 = la llista feta a mà |
+| `marc` | Marc Soler Fictici | Programació | Pocs encàrrecs i grans; coworking |
+| `nuria` | Núria Puig Imaginària | Fotografia | Activitat empresarial: sense retencions; 1T 2025 amb el 303 negatiu |
+| `pau` | Pau Vidal Exemple | Traducció | Alta el febrer de 2025, retenció del 7 %; 1T 2025 amb el 303 negatiu |
 
 Flux: **pujar factures → Claude les llegeix → el codi calcula el 303 i el 130 → pantalla casella per casella i llibres
-registre → xat que respon preguntes consultant la base de dades.**
+registre → xat que respon preguntes consultant les dades del client.**
+
+## Dues cares: client i gestor
+
+Un sol inici de sessió (usuari + contrasenya; a la demo tots comparteixen `APP_PASSWORD`).
+
+- **Client** (`laia`, `marc`, `nuria`, `pau`): només veu la seva empresa. Pestanyes:
+  - **Inici**: ingressos, despeses i benefici de l'any, el proper pagament i el resultat de cada trimestre;
+  - **Factures**: pujar-ne i veure-les (només lectura: les correccions les fa la gestoria);
+  - **Càlculs**: el 303 i el 130 casella per casella i els llibres registre;
+  - **Xat**: només sobre les seves dades.
+- **Gestor** (`gestor`): a la barra lateral tria un client (per defecte cap: es veu el panell de tots els clients) i
+  el veu igual que el client, amb permisos de més:
+  - editar i revisar factures;
+  - **esborrar documents** (s'esborren també les factures que se n'han llegit: el client tampoc no les veu més);
+  - descarregar els fitxers oficials del 303 i el 130;
+  - reiniciar les dades de demo.
+
+El xat d'un client fa les consultes sobre una còpia en memòria que **només conté les files d'aquell client**: encara
+que la consulta demani un altre client, no hi és (`chat.base_del_client`, provat a `tests/test_multi.py`).
 
 ## Principi d'arquitectura
 
@@ -42,40 +69,37 @@ La clau només va al `.env`, que és a `.gitignore`. El model és `claude-sonnet
 streamlit run app.py
 ```
 
-1. A la barra lateral, **Carregar dades de demo** esborra la base de dades i carrega les factures inventades. Hi ha
-   dues opcions:
-   - **Llegides amb IA**: és el flux real. Cal la clau i triga uns segons per factura, en paral·lel.
-   - **Dades exactes, sense IA**: copia `fake_data/expected.json`, per assajar sense clau ni connexió.
-2. **Pujar factures**: arrossega PDF o fotos. Els originals de la demo són a `data/demo_invoices/`.
-3. **Factures**: taula editable. Les línies marcades amb ⚠️ tenen el motiu de revisió al costat. En canviar la
-   categoria, el codi torna a decidir si és deduïble.
-4. **Trimestre**: amb el botó **Calcular** es mostren el 303 i el 130 casella per casella, amb un desplegable de les
-   factures que hi contribueixen, i els llibres d'ingressos i de despeses (descarregables en CSV).
-5. **Xat**: preguntes en català o en castellà.
+1. Si la base de dades és buida, l'app hi carrega sola els 4 clients amb les dades exactes (sense IA ni cost).
+2. Entra com a client o com a gestor (vegeu més amunt).
+3. Per ensenyar la lectura amb IA, puja les factures del 4T 2026 d'un client: són a
+   `data/demo_invoices/<usuari>/2026-4T/`. Cada carpeta té una trampa: una factura reenviada (surt com a
+   «possible duplicat») i un tiquet fotografiat (l'IVA no es pot deduir).
+4. El gestor pot tornar a deixar-ho tot com al principi amb **Reiniciar dades de demo**.
 
 Altres ordres:
 
 ```bash
 python fake_data/generate.py     # torna a generar les factures (PDF i fotos simulades) i expected.json
 pytest                           # proves del motor fiscal i de la lògica de lectura (sense API)
-python check_demo.py lectura     # llegeix les 24 factures amb Claude i compara camp a camp (uns cèntims)
-python check_demo.py xat         # fa les 5 preguntes de prova
+python check_demo.py lectura marc 2026-4   # Claude llegeix un període d'un client i es compara camp a camp (uns cèntims)
+python check_demo.py xat laia               # fa les preguntes de prova
 ```
 
-## Resultat esperat (1T 2026)
+## Resultat esperat (Laia, 1T 2026)
 
 | Model | Resultat |
 | --- | --- |
 | 303 · IVA | meritat 2.562,00 € − deduïble 608,95 € = **1.953,05 € a ingressar** |
 | 130 · IRPF | ingressos 12.200,00 € − despeses 2.998,11 € = rendiment 9.201,89 €; 20 % = 1.840,38 € − retencions 1.740,00 € = **100,38 € a ingressar** |
 
-`expected.json` es calcula amb sumes directes a `generate.py`, sense fer servir el motor de `tax/`, i les proves
-comproven que el motor dona el mateix resultat.
+`expected.json` es calcula amb sumes directes a `generate.py`, sense fer servir el motor de `tax/`, per a **tots els
+trimestres dels 4 clients**, i les proves comproven que el motor dona el mateix resultat. Entre trimestres:
+- 303: el que surt negatiu es compensa als trimestres següents (caselles 110 / 78 / 87). Simplificació: al 4T també es
+  compensa (no es demana devolució).
+- 130: acumulat des de l'1 de gener; la casella 05 resta els 07 positius dels trimestres anteriors del mateix any.
 
 ## Decisions respecte del brief
 
-- **Trimestre: el 1r de 2026**, no el 3r. El 130 acumula des de l'1 de gener i la demo només té un trimestre de
-  dades. Amb el 1r trimestre, l'acumulat és correcte sense haver d'inventar els trimestres anteriors.
 - **Deduïbilitat en dues columnes.** `deduible_iva` serveix per al 303 i `deduible` per al 130, perquè un dinar amb un
   client és deduïble a l'IRPF però no a l'IVA. També s'hi han afegit `es_simplificada` (tiquets) i `motiu_revisio`.
 - **La IA no decideix res fiscal.** Només proposa la categoria, i la deduïbilitat la fixa la taula `CATEGORIES` de
@@ -88,7 +112,7 @@ comproven que el motor dona el mateix resultat.
 
 ## Fitxers oficials del 303 i del 130 (no es presenten)
 
-A la pestanya **Trimestre** hi ha dos botons que descarreguen el 303 i el 130 en el format oficial d'importació de
+A la pestanya **Càlculs** (només el gestor) hi ha dos botons que descarreguen el 303 i el 130 en el format oficial d'importació de
 l'AEAT (*diseño de registro*: text d'amplada fixa, ISO-8859-1). **L'app no es connecta a Hisenda ni presenta res.**
 El fitxer es pot importar al formulari del model a la Seu electrònica (botó «Importar»), revisar-lo allà i, si un
 professional ho decideix, presentar-lo des d'allà.
@@ -156,14 +180,14 @@ app.py            interfície Streamlit
 db.py             esquema i accés a SQLite (data/gestoria.db)
 extract.py        lectura de factures amb Claude + decisions en codi
 validate.py       NIF/NIE/CIF, quadratura d'imports, duplicats
-trimestre.py      crida el motor fiscal i en desa el resultat (el fan servir la pantalla i el xat)
+trimestre.py      calcula els trimestres en ordre (compensacions del 303, pagaments anteriors del 130)
 chat.py           xat amb eines (consulta_sql, resultats_trimestre)
-demo.py           càrrega de les dades de demo
+demo.py           càrrega de les dades de demo i esborrat de documents
 check_demo.py     comprovacions amb l'API (lectura i xat)
 tax/              motor fiscal: rules_2026.py, model_303.py, model_130.py, books.py
 aeat/             fitxers oficials 303/130 (fitxers.py) i posicions del disseny de registre (dissenys.py)
-fake_data/        generate.py (factures inventades) i expected.json
+fake_data/        generate.py (4 autònoms, 2025-2026) i expected.json
 tests/            pytest
 ```
 
-No hi ha cap repositori remot: el projecte només viu en local.
+Codi a GitHub (repositori públic, sense secrets) i desplegat a Streamlit Cloud. La base de dades del servidor no és permanent: quan l'app es reinicia, es torna a carregar sola amb les dades de demo.

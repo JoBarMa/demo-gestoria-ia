@@ -15,6 +15,7 @@ CREATE TABLE IF NOT EXISTS clients (
     id INTEGER PRIMARY KEY,
     nom TEXT NOT NULL,
     nif TEXT NOT NULL UNIQUE,
+    usuari TEXT UNIQUE,             -- nom d'usuari amb què el client entra a l'app
     tipus TEXT NOT NULL,            -- 'autonom'
     activitat TEXT,
     regim_iva TEXT,                 -- 'general'
@@ -108,12 +109,13 @@ def now() -> str:
 
 
 # ---------- clients ----------
-def add_client(con, nom, nif, activitat, tipus="autonom", regim_iva="general",
-               regim_irpf="estimacio directa simplificada") -> int:
+def add_client(con, nom, nif, activitat, usuari=None, tipus="autonom", regim_iva="general",
+               regim_irpf="estimacio directa simplificada", commit=True) -> int:
     cur = con.execute(
-        "INSERT INTO clients (nom, nif, tipus, activitat, regim_iva, regim_irpf) VALUES (?,?,?,?,?,?)",
-        (nom, nif, tipus, activitat, regim_iva, regim_irpf))
-    con.commit()
+        "INSERT INTO clients (nom, nif, usuari, tipus, activitat, regim_iva, regim_irpf) VALUES (?,?,?,?,?,?,?)",
+        (nom, nif, usuari, tipus, activitat, regim_iva, regim_irpf))
+    if commit:
+        con.commit()
     return cur.lastrowid
 
 
@@ -123,17 +125,37 @@ def get_client(con, client_id: int | None = None) -> sqlite3.Row | None:
     return con.execute("SELECT * FROM clients WHERE id = ?", (client_id,)).fetchone()
 
 
+def list_clients(con) -> list[sqlite3.Row]:
+    return con.execute("SELECT * FROM clients ORDER BY nom").fetchall()
+
+
+def get_client_per_usuari(con, usuari: str) -> sqlite3.Row | None:
+    return con.execute("SELECT * FROM clients WHERE usuari = ?", (usuari,)).fetchone()
+
+
 # ---------- documents ----------
-def add_document(con, client_id: int, fitxer: str) -> int:
+def add_document(con, client_id: int, fitxer: str, data_pujada: str | None = None, commit: bool = True) -> int:
     cur = con.execute("INSERT INTO documents (client_id, fitxer_original, data_pujada, estat) VALUES (?,?,?, 'pendent')",
-                      (client_id, fitxer, now()))
-    con.commit()
+                      (client_id, fitxer, data_pujada or now()))
+    if commit:
+        con.commit()
     return cur.lastrowid
 
 
-def set_document_state(con, doc_id: int, estat: str, error: str | None = None) -> None:
-    con.execute("UPDATE documents SET estat = ?, error = ? WHERE id = ?", (estat, error, doc_id))
+def delete_document(con, client_id: int, doc_id: int) -> int:
+    """Esborra un document i les factures que se n'han llegit (només si és d'aquest client). Retorna les factures esborrades."""
+    if not con.execute("SELECT 1 FROM documents WHERE id = ? AND client_id = ?", (doc_id, client_id)).fetchone():
+        raise ValueError(f"El document {doc_id} no és d'aquest client")
+    n = con.execute("DELETE FROM factures WHERE document_id = ? AND client_id = ?", (doc_id, client_id)).rowcount
+    con.execute("DELETE FROM documents WHERE id = ?", (doc_id,))
     con.commit()
+    return n
+
+
+def set_document_state(con, doc_id: int, estat: str, error: str | None = None, commit: bool = True) -> None:
+    con.execute("UPDATE documents SET estat = ?, error = ? WHERE id = ?", (estat, error, doc_id))
+    if commit:
+        con.commit()
 
 
 def list_documents(con, client_id: int) -> list[sqlite3.Row]:
@@ -146,11 +168,12 @@ FACTURA_COLS = ["client_id", "document_id", "tipus", "numero", "data", "nif_cont
                 "es_simplificada", "deduible", "deduible_iva", "confianca_ia", "revisada", "motiu_revisio"]
 
 
-def add_factura(con, row: dict) -> int:
+def add_factura(con, row: dict, commit: bool = True) -> int:
     cols = [c for c in FACTURA_COLS if c in row]
     cur = con.execute(f"INSERT INTO factures ({', '.join(cols)}) VALUES ({', '.join('?' * len(cols))})",
                       [row[c] for c in cols])
-    con.commit()
+    if commit:
+        con.commit()
     return cur.lastrowid
 
 
