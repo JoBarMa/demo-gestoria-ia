@@ -17,7 +17,7 @@ sys.path.insert(0, str(ROOT))
 
 @pytest.fixture(scope="session")
 def tot():
-    """fake_data/expected.json sencer: 4 clients, totes les factures i els resultats esperats de cada trimestre."""
+    """fake_data/expected.json sencer: 5 clients (un sense historial), totes les factures i els resultats esperats de cada trimestre."""
     return json.loads((ROOT / "fake_data" / "expected.json").read_text(encoding="utf-8"))
 
 
@@ -43,7 +43,7 @@ def factures(expected):
 
 @pytest.fixture(scope="session")
 def carregada():
-    """Base de dades de prova amb les dades exactes dels 4 clients."""
+    """Base de dades de prova amb les dades exactes dels 5 clients."""
     import demo
     demo.carrega_sense_ia()
     return True

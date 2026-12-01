@@ -15,12 +15,20 @@ def test_tots_els_trimestres_de_tots_els_clients(tot, carregada):
     con = db.connect()
     for c in tot["clients"]:
         client = db.get_client_per_usuari(con, c["usuari"])
-        for periode in tot["periodes_carregats"]:
+        for periode in [p for p in tot["periodes_carregats"] if p in c["resultats"]]:
             a, t = map(int, periode.split("-"))
             r = trimestre.calcula(con, client["id"], a, t, desa=False)
             for model in ("303", "130"):
                 for casella, valor in c["resultats"][periode][model].items():
                     assert r[model]["caselles"][casella]["import"] == valor, f"{c['usuari']} {periode} {model} [{casella}]"
+
+
+def test_el_client_nou_no_te_cap_factura(tot, carregada):
+    con = db.connect()
+    jordi = db.get_client_per_usuari(con, "jordi")
+    assert jordi and not db.list_documents(con, jordi["id"]) and not db.list_factures(con, jordi["id"])
+    c = next(c for c in tot["clients"] if c["usuari"] == "jordi")
+    assert c["factures"] and all(demo.fitxer_demo("jordi", f).exists() for f in c["factures"])
 
 
 def test_hi_ha_303_negatius_que_es_compensen(tot):

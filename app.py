@@ -1,7 +1,7 @@
 """Demo «gestoria amb IA». Executa:  streamlit run app.py
 
 Dues cares amb un sol inici de sessió:
-- client (laia, marc, nuria, pau): només veu la seva empresa;
+- client (laia, marc, nuria, pau, jordi): només veu la seva empresa;
 - gestor: tria qualsevol client a la barra lateral i el veu com el veu ell, amb permisos de més (editar i esborrar
   factures, descarregar els fitxers oficials, reiniciar les dades de demo).
 """
@@ -24,6 +24,7 @@ from config import MODEL, te_clau
 from tax import money
 from tax.books import llibre_despeses, llibre_ingressos
 from tax.rules_2026 import CATEGORIES, deductibilitat
+from verifactu import emissio
 
 st.set_page_config(page_title="Gestoria amb IA · demo", page_icon="🧾", layout="wide")
 
@@ -42,11 +43,13 @@ def con():
 
 
 def dades_a_punt() -> None:
-    """Si la base de dades és buida (o d'una versió anterior sense usuaris), hi carrega les dades de demo."""
+    """Si la base de dades és buida, és d'una versió anterior sense usuaris o li falta algun client de la demo,
+    hi carrega les dades de demo."""
     c = con()
     cols = {r["name"] for r in c.execute("PRAGMA table_info(clients)")}
-    buida = "usuari" not in cols or not c.execute("SELECT COUNT(*) FROM clients WHERE usuari IS NOT NULL").fetchone()[0]
+    tenim = {r[0] for r in c.execute("SELECT usuari FROM clients WHERE usuari IS NOT NULL")} if "usuari" in cols else set()
     c.close()
+    buida = not {cl["usuari"] for cl in demo.expected()["clients"]} <= tenim
     if buida:
         with st.spinner("Preparant les dades de demo…"):
             demo.carrega_sense_ia()
@@ -73,7 +76,7 @@ def inici_de_sessio() -> str:
                 st.rerun()
             st.error("Usuari o contrasenya incorrectes")
     st.caption("Usuaris de prova: **gestor** (veu tots els clients) · **laia**, **marc**, **nuria**, **pau** (cada client "
-               "només veu la seva empresa). Tots amb la contrasenya de la demo.")
+               "només veu la seva empresa) · **jordi** (client nou, encara sense factures). Tots amb la contrasenya de la demo.")
     st.stop()
 
 
@@ -107,7 +110,7 @@ with st.sidebar:
         st.rerun()
     if es_gestor:
         with st.popover("Reiniciar dades de demo", width="stretch"):
-            st.write("Torna a deixar els 4 clients amb les factures de 2025 1T a 2026 3T. **S'esborra tot el que s'hagi pujat "
+            st.write("Torna a deixar els 5 clients com al principi: 4 amb les factures de 2025 1T a 2026 3T i un de nou sense cap factura. **S'esborra tot el que s'hagi pujat "
                      "o canviat**, de tots els clients.")
             if st.button("Sí, reinicia-ho", type="primary"):
                 demo.carrega_sense_ia()
@@ -156,11 +159,13 @@ def panell_gestor() -> None:
 def vista_client(client, es_gestor: bool) -> None:
     cid = client["id"]
     k = lambda nom: f"{nom}_{cid}"   # claus de widgets diferents per a cada client
-    tab_inici, tab_factures, tab_calc, tab_xat = st.tabs(["🏠 Inici", "🧾 Factures", "📊 Càlculs", "💬 Xat"])
+    tab_inici, tab_factures, tab_emetre, tab_calc, tab_xat = st.tabs(["🏠 Inici", "🧾 Factures", "✍️ Emetre factura", "📊 Càlculs", "💬 Xat"])
     with tab_inici:
         inici(client)
     with tab_factures:
         factures(client, es_gestor, k)
+    with tab_emetre:
+        emetre(client, k)
     with tab_calc:
         any_, trim = calculs(client, es_gestor, k)
     with tab_xat:
@@ -210,10 +215,18 @@ def inici(client) -> None:
 
 @st.dialog("Esborrar documents")
 def confirma_esborrar(client, ids: list[int]) -> None:
+    c = con()
+    emeses = [d for d in ids if db.registre_del_document(c, d)]
+    if emeses:
+        st.warning(f"{len(emeses)} dels documents marcats són factures emeses amb registre VeriFactu (documents "
+                   f"{', '.join(map(str, emeses))}): **no es poden esborrar**, perquè la cadena de registres quedaria trencada. "
+                   "Una factura emesa per error s'anul·la amb un registre d'anul·lació o es rectifica (encara no ho fa la demo).")
+        ids = [d for d in ids if d not in emeses]
+    if not ids:
+        return
     st.write(f"S'esborraran **{len(ids)} documents** i les factures que se n'han llegit. El client tampoc no les veurà. "
              "No es pot desfer.")
     if st.button("Sí, esborra'ls", type="primary"):
-        c = con()
         n = sum(demo.esborra_document(c, client["id"], d) for d in ids)
         st.session_state["avis"] = f"{len(ids)} documents i {n} factures esborrats."
         st.rerun()
@@ -277,6 +290,92 @@ def factures(client, es_gestor: bool, k) -> None:
         taula_gestor(rows, pend, k)
     else:
         taula_client(rows)
+
+
+def emetre(client, k) -> None:
+    """Emetre factures amb registre VeriFactu (generat en local: no s'envia res a l'AEAT)."""
+    c = con()
+    st.subheader("Emetre una factura")
+    st.info("Cada factura que emets aquí genera el seu **registre VeriFactu**: número correlatiu, empremta encadenada "
+            "amb l'anterior (no es poden esborrar ni modificar factures sense que es noti) i el **QR tributari** al PDF. "
+            "**No s'envia res a l'AEAT**: el registre queda generat i a punt per enviar-lo quan es connecti un intermediari.")
+    n_form = st.session_state.setdefault(k("emetre_n"), 0)   # canvia després d'emetre, per buidar el formulari
+    kf = lambda nom: k(f"{nom}_{n_form}")
+
+    anteriors = c.execute("SELECT nom_contrapart AS nom, nif_contrapart AS nif FROM factures WHERE client_id = ? AND tipus = 'emesa' "
+                          "AND nif_contrapart IS NOT NULL GROUP BY nif_contrapart ORDER BY MAX(data) DESC", (client["id"],)).fetchall()
+    NOU = "➕ Client nou"
+    opcions = [NOU] + [f"{r['nom']} · {r['nif']}" for r in anteriors]
+    tria = st.selectbox("A qui factures?", opcions, index=1 if anteriors else 0, key=kf("dest"))
+    c1, c2, c3 = st.columns([2, 1, 2])
+    if tria == NOU:
+        dest = {"nom": c1.text_input("Nom o raó social", key=kf("nom")), "nif": c2.text_input("NIF", key=kf("nif")),
+                "adreca": c3.text_input("Adreça (opcional)", key=kf("adreca"))}
+    else:
+        r = anteriors[opcions.index(tria) - 1]
+        dest = {"nom": r["nom"], "nif": r["nif"], "adreca": c3.text_input("Adreça (opcional)", key=kf("adreca"))}
+        c1.text_input("Nom o raó social", value=r["nom"], disabled=True, key=kf("nom_fix"))
+        c2.text_input("NIF", value=r["nif"], disabled=True, key=kf("nif_fix"))
+
+    d1, d2, _ = st.columns([1, 1, 2])
+    data = d1.date_input("Data d'expedició", value=date.today(), max_value=date.today(), format="DD/MM/YYYY", key=kf("data"))
+    professional = "professionals" in (client["activitat"] or "")
+    ret = d2.selectbox("Retenció d'IRPF", [15, 7, 0], index=0 if professional else 2, format_func=lambda x: f"{x} %", key=kf("ret"),
+                       help="15 % si factures a una empresa o a un altre autònom en una activitat professional; 7 % els tres "
+                            "primers anys d'activitat; 0 % si factures a un particular o fas una activitat empresarial.")
+    st.markdown("**Línies**")
+    ed = st.data_editor(pd.DataFrame([{"Concepte": "", "Base (€)": None, "IVA %": 21}]), num_rows="dynamic", hide_index=True,
+                        width="stretch", key=kf("linies"), column_config={
+                            "Concepte": st.column_config.TextColumn(width="large"),
+                            "Base (€)": st.column_config.NumberColumn(min_value=0.0, step=0.01, format="%.2f"),
+                            "IVA %": st.column_config.SelectboxColumn(options=list(emissio.TIPUS_IVA), required=True)})
+    linies = [{"concepte": str(r["Concepte"] or ""), "base": float(r["Base (€)"] or 0), "tipus_iva": int(r["IVA %"] or 21)}
+              for _, r in ed.iterrows() if str(r["Concepte"] or "").strip() or (r["Base (€)"] or 0)]
+    if linies and all(l["base"] > 0 for l in linies):
+        imp = emissio.calcula_imports(linies, ret)
+        m1, m2, m3, m4 = st.columns(4)
+        m1.metric("Base", euros(imp["base_total"])); m2.metric("IVA", euros(imp["quota_total"]))
+        m3.metric("Retenció", euros(-imp["retencio"])); m4.metric("Total a cobrar", euros(imp["total"]))
+    if st.button("Emetre factura", type="primary", key=kf("emet")):
+        try:
+            r = emissio.emet_factura(c, client, dest, data.isoformat(), linies, ret)
+        except ValueError as e:
+            st.error(str(e))
+        else:
+            st.session_state[k("emesa")] = r["num_serie"]
+            st.session_state[k("emetre_n")] = n_form + 1
+            st.rerun()
+    if num := st.session_state.get(k("emesa")):
+        st.success(f"Factura **{num}** emesa i registrada. Ja surt a «Factures» i compta per al 303 i el 130.")
+
+    st.divider()
+    st.subheader("Registre VeriFactu")
+    regs = db.list_registres(c, client["nif"])
+    if not regs:
+        st.caption("Encara no s'ha emès cap factura des de l'app.")
+        return
+    st.dataframe(pd.DataFrame([{
+        "Núm.": r["num_serie"], "Data": r["data_expedicio"], "Import total": float(r["import_total"]),
+        "Generat": r["data_hora_generacio"].replace("T", " ")[:19], "Empremta": r["huella"][:16] + "…",
+        "Encadenat amb": (r["huella_anterior"][:16] + "…") if r["huella_anterior"] else "— (primer registre)",
+        "Enviat a l'AEAT": "No (demo)"} for r in reversed(regs)]), hide_index=True, width="stretch",
+        column_config={"Import total": st.column_config.NumberColumn(format="%.2f €", help="Base + IVA, sense restar la retenció")})
+    b1, b2, b3 = st.columns([1, 1, 1])
+    if b1.button("Comprovar la cadena", key=k("verifica")):
+        problemes = emissio.verifica(c, client["nif"])
+        if problemes:
+            st.error("La cadena no és íntegra:  \n" + "  \n".join(problemes))
+        else:
+            st.success(f"Cadena íntegra: s'han recalculat les {len(regs)} empremtes i cada registre apunta a l'anterior.")
+    triat = b2.selectbox("Factura", [r["num_serie"] for r in reversed(regs)], label_visibility="collapsed", key=k("reg_triat"))
+    reg = next(r for r in regs if r["num_serie"] == triat)
+    pdf = next(iter(demo.UPLOADS.glob(f"{reg['document_id']}_*.pdf")), None)
+    with b3:
+        if pdf:
+            st.download_button(f"PDF de la {triat}", pdf.read_bytes(), file_name=f"{triat}.pdf", mime="application/pdf",
+                               key=k("dpdf"), width="stretch")
+        st.download_button(f"Registre XML de la {triat}", reg["xml"].encode("utf-8"), file_name=f"verifactu_{triat}.xml",
+                           mime="application/xml", key=k("dxml"), width="stretch")
 
 
 def taula_client(rows: list[dict]) -> None:

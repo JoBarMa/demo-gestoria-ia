@@ -18,6 +18,7 @@ CREATE TABLE IF NOT EXISTS clients (
     usuari TEXT UNIQUE,             -- nom d'usuari amb què el client entra a l'app
     tipus TEXT NOT NULL,            -- 'autonom'
     activitat TEXT,
+    adreca TEXT,                    -- domicili fiscal (surt a les factures que emet)
     regim_iva TEXT,                 -- 'general'
     regim_irpf TEXT                 -- 'estimacio directa simplificada'
 );
@@ -68,6 +69,24 @@ CREATE TABLE IF NOT EXISTS resultats_models (
     caselles TEXT NOT NULL,         -- JSON
     data_calcul TEXT NOT NULL
 );
+-- VeriFactu: un registre per factura emesa des de l'app, encadenat amb l'anterior del mateix emissor (empremta SHA-256).
+-- Els imports es guarden com a text, exactament com entren a l'empremta.
+CREATE TABLE IF NOT EXISTS registres_verifactu (
+    id INTEGER PRIMARY KEY,
+    client_id INTEGER NOT NULL REFERENCES clients(id),
+    document_id INTEGER REFERENCES documents(id),
+    nif_emisor TEXT NOT NULL,
+    num_serie TEXT NOT NULL,
+    data_expedicio TEXT NOT NULL,   -- AAAA-MM-DD
+    tipus_factura TEXT NOT NULL,    -- F1 = factura completa
+    quota_total TEXT NOT NULL,
+    import_total TEXT NOT NULL,
+    huella_anterior TEXT,           -- NULL = primer registre de la cadena
+    huella TEXT NOT NULL,
+    data_hora_generacio TEXT NOT NULL,
+    xml TEXT NOT NULL,
+    UNIQUE (nif_emisor, num_serie)
+);
 """
 
 # Per a la descripció de l'eina del xat
@@ -90,8 +109,17 @@ def connect_readonly(path: Path | str = DB_PATH) -> sqlite3.Connection:
 
 
 def init(con: sqlite3.Connection) -> None:
+    _migra(con)
     con.executescript(SCHEMA)
     con.commit()
+
+
+def _migra(con: sqlite3.Connection) -> None:
+    """Bases de dades d'una versió anterior: hi afegeix les columnes noves."""
+    cols = {r[1] for r in con.execute("PRAGMA table_info(clients)")}
+    if cols and "adreca" not in cols:
+        con.execute("ALTER TABLE clients ADD COLUMN adreca TEXT")
+        con.commit()
 
 
 def reset(path: Path | str = DB_PATH) -> sqlite3.Connection:
@@ -110,10 +138,10 @@ def now() -> str:
 
 # ---------- clients ----------
 def add_client(con, nom, nif, activitat, usuari=None, tipus="autonom", regim_iva="general",
-               regim_irpf="estimacio directa simplificada", commit=True) -> int:
+               regim_irpf="estimacio directa simplificada", adreca=None, commit=True) -> int:
     cur = con.execute(
-        "INSERT INTO clients (nom, nif, usuari, tipus, activitat, regim_iva, regim_irpf) VALUES (?,?,?,?,?,?,?)",
-        (nom, nif, usuari, tipus, activitat, regim_iva, regim_irpf))
+        "INSERT INTO clients (nom, nif, usuari, tipus, activitat, adreca, regim_iva, regim_irpf) VALUES (?,?,?,?,?,?,?,?)",
+        (nom, nif, usuari, tipus, activitat, adreca, regim_iva, regim_irpf))
     if commit:
         con.commit()
     return cur.lastrowid
@@ -234,3 +262,25 @@ def get_resultat(con, periode_id: int, model: str) -> dict | None:
     if not row:
         return None
     return {"caselles": json.loads(row["caselles"]), "data_calcul": row["data_calcul"]}
+
+
+# ---------- VeriFactu ----------
+REGISTRE_COLS = ["client_id", "document_id", "nif_emisor", "num_serie", "data_expedicio", "tipus_factura", "quota_total",
+                 "import_total", "huella_anterior", "huella", "data_hora_generacio", "xml"]
+
+
+def add_registre(con, row: dict, commit: bool = True) -> int:
+    cur = con.execute(f"INSERT INTO registres_verifactu ({', '.join(REGISTRE_COLS)}) VALUES ({', '.join('?' * len(REGISTRE_COLS))})",
+                      [row.get(c) for c in REGISTRE_COLS])
+    if commit:
+        con.commit()
+    return cur.lastrowid
+
+
+def list_registres(con, nif_emisor: str) -> list[sqlite3.Row]:
+    """Tots els registres d'un emissor, en l'ordre en què es van generar (l'ordre de la cadena)."""
+    return con.execute("SELECT * FROM registres_verifactu WHERE nif_emisor = ? ORDER BY id", (nif_emisor,)).fetchall()
+
+
+def registre_del_document(con, doc_id: int) -> sqlite3.Row | None:
+    return con.execute("SELECT * FROM registres_verifactu WHERE document_id = ?", (doc_id,)).fetchone()

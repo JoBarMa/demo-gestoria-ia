@@ -82,6 +82,7 @@ TAULES_DEL_CLIENT = [
     ("documents", "client_id = ?"),
     ("factures", "client_id = ?"),
     ("periodes", "client_id = ?"),
+    ("registres_verifactu", "client_id = ?"),
     ("resultats_models", "periode_id IN (SELECT id FROM periodes WHERE client_id = ?)"),
 ]
 

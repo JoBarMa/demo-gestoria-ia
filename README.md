@@ -10,6 +10,7 @@ directe.
 | `marc` | Marc Soler Fictici | Programació | Pocs encàrrecs i grans; coworking |
 | `nuria` | Núria Puig Imaginària | Fotografia | Activitat empresarial: sense retencions; 1T 2025 amb el 303 negatiu |
 | `pau` | Pau Vidal Exemple | Traducció | Alta el febrer de 2025, retenció del 7 %; 1T 2025 amb el 303 negatiu |
+| `jordi` | Jordi Roca Demostració | Consultoria de màrqueting | Alta l'octubre de 2026: **cap factura carregada**, per pujar-les totes en directe |
 
 Flux: **pujar factures → Claude les llegeix → el codi calcula el 303 i el 130 → pantalla casella per casella i llibres
 registre → xat que respon preguntes consultant les dades del client.**
@@ -18,9 +19,10 @@ registre → xat que respon preguntes consultant les dades del client.**
 
 Un sol inici de sessió (usuari + contrasenya; a la demo tots comparteixen `APP_PASSWORD`).
 
-- **Client** (`laia`, `marc`, `nuria`, `pau`): només veu la seva empresa. Pestanyes:
+- **Client** (`laia`, `marc`, `nuria`, `pau`, `jordi`): només veu la seva empresa. Pestanyes:
   - **Inici**: ingressos, despeses i benefici de l'any, el proper pagament i el resultat de cada trimestre;
   - **Factures**: pujar-ne i veure-les (només lectura: les correccions les fa la gestoria);
+  - **Emetre factura**: fer factures amb registre VeriFactu (vegeu més avall);
   - **Càlculs**: el 303 i el 130 casella per casella i els llibres registre;
   - **Xat**: només sobre les seves dades.
 - **Gestor** (`gestor`): a la barra lateral tria un client (per defecte cap: es veu el panell de tots els clients) i
@@ -69,7 +71,7 @@ La clau només va al `.env`, que és a `.gitignore`. El model és `claude-sonnet
 streamlit run app.py
 ```
 
-1. Si la base de dades és buida, l'app hi carrega sola els 4 clients amb les dades exactes (sense IA ni cost).
+1. Si la base de dades és buida, l'app hi carrega sola els 5 clients amb les dades exactes (sense IA ni cost).
 2. Entra com a client o com a gestor (vegeu més amunt).
 3. Per ensenyar la lectura amb IA, puja les factures del 4T 2026 d'un client: són a
    `data/demo_invoices/<usuari>/2026-4T/`. Cada carpeta té una trampa: una factura reenviada (surt com a
@@ -131,6 +133,27 @@ professional ho decideix, presentar-lo des d'allà.
 - `tests/test_aeat.py` comprova les posicions i que, rellegint el fitxer, cada casella dona el mateix import que el
   motor fiscal.
 
+## Emetre factures amb VeriFactu (generat en local, no s'envia)
+
+La pestanya **Emetre factura** fa factures completes (F1) als clients de l'autònom:
+
+- **Numeració correlativa** en una sèrie pròpia de l'app (`V2026-001`, `V2026-002`…). La data no pot ser futura ni
+  anterior a la de l'última factura de la sèrie.
+- **Registre d'alta VeriFactu** de cada factura (`verifactu/registre.py`), en el format de l'esquema oficial
+  `SuministroLR.xsd` (còpia a `verifactu/xsd/`; `tests/test_verifactu.py` valida cada XML generat contra l'esquema).
+- **Empremta SHA-256 encadenada** amb el registre anterior del mateix emissor, calculada com diu l'especificació de
+  l'AEAT (el test reprodueix els dos exemples oficials). «Comprovar la cadena» recalcula totes les empremtes: si algú
+  canvia un registre a la base de dades, es detecta.
+- **PDF amb el QR tributari** (correcció M, 32 mm) i les llegendes «QR tributario:» i «VERI*FACTU». El QR apunta a
+  l'entorn de **proves** de l'AEAT, perquè els registres no s'hi envien.
+- La factura entra a la taula de factures com a **emesa**: compta per al 303 i el 130.
+- Una factura emesa **no es pot esborrar** (la cadena quedaria trencada).
+
+Encara no fa: enviar els registres (a l'AEAT o a un intermediari), registres d'anul·lació, factures rectificatives,
+factures simplificades, operacions exemptes o amb inversió del subjecte passiu, ni signatura. El productor del
+programa (`SISTEMA` a `verifactu/registre.py`) té dades inventades: en producció hi aniria l'empresa que signa la
+declaració responsable.
+
 ## Supòsits fiscals a validar
 
 Tots aquests punts són per a l'expert. Al codi, els números de casella dubtosos porten el comentari `# A VALIDAR` i a la
@@ -186,7 +209,8 @@ demo.py           càrrega de les dades de demo i esborrat de documents
 check_demo.py     comprovacions amb l'API (lectura i xat)
 tax/              motor fiscal: rules_2026.py, model_303.py, model_130.py, books.py
 aeat/             fitxers oficials 303/130 (fitxers.py) i posicions del disseny de registre (dissenys.py)
-fake_data/        generate.py (4 autònoms, 2025-2026) i expected.json
+verifactu/        emissió de factures: registre i empremta (registre.py), PDF amb QR (pdf.py), emissio.py, xsd/
+fake_data/        generate.py (5 autònoms, 2025-2026) i expected.json
 tests/            pytest
 ```
 

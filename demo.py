@@ -48,7 +48,8 @@ def reset_amb_clients() -> tuple:
     con = db.reset()
     ids = {}
     for c in exp["clients"]:
-        ids[c["usuari"]] = db.add_client(con, c["nom"], c["nif"], c["activitat"], usuari=c["usuari"], commit=False)
+        ids[c["usuari"]] = db.add_client(con, c["nom"], c["nif"], c["activitat"], usuari=c["usuari"],
+                                        adreca=c.get("adreca"), commit=False)
     con.commit()
     return con, ids, exp
 
@@ -76,7 +77,10 @@ def carrega_sense_ia() -> int:
 
 
 def esborra_document(con, client_id: int, doc_id: int) -> int:
-    """Esborra el document, les seves factures i el fitxer pujat."""
+    """Esborra el document, les seves factures i el fitxer pujat. Una factura emesa amb registre VeriFactu no es pot
+    esborrar: la cadena de registres quedaria trencada (s'hauria d'anul·lar amb un registre d'anul·lació)."""
+    if db.registre_del_document(con, doc_id):
+        raise ValueError(f"El document {doc_id} és una factura emesa amb registre VeriFactu: no es pot esborrar.")
     n = db.delete_document(con, client_id, doc_id)
     for p in UPLOADS.glob(f"{doc_id}_*"):
         p.unlink()

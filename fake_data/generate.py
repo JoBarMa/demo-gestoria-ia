@@ -143,7 +143,7 @@ PROV.update({
     "publicitat": ("Anuncis Ficticis SL", cif("B", "9100020"), "Carrer del Clic, 8 · 08011 Barcelona"),
 })
 
-# ---------- els 4 autònoms ----------
+# ---------- els 5 autònoms (4 amb historial i un de nou) ----------
 # ret: retenció d'IRPF que els seus clients empresa els practiquen (0 = activitat empresarial, sense retenció)
 AUTONOMS = [
     {"usuari": "laia", "nom": "Laia Ferrer Inventada", "nif": "12345678Z", "color": "#1d3557",
@@ -201,6 +201,21 @@ AUTONOMS = [
      "variables": [("llibreria", "formacio_llibres", (25, 90), 4, "Diccionari especialitzat", "doscol"),
                    ("formacio", "formacio_llibres", (60, 180), 21, "Curs de traducció", "classica"),
                    ("tren", "transport", (15, 50), 10, "Bitllet de tren", "moderna")]},
+    # client nou: alta l'octubre de 2026, encara sense cap factura carregada (per pujar-les totes en directe a la demo)
+    {"usuari": "jordi", "nom": "Jordi Roca Demostració", "nif": dni(56789012), "color": "#6a4c93", "alta": (2026, 4),
+     "activitat": "Consultoria de màrqueting (epígraf IAE 751, professionals; alta l'octubre de 2026)", "ret": 15,
+     "adreca": "Carrer de les Campanyes, 30, 4t 1a · 08007 Barcelona", "email": "jordi@rocamarqueting.example",
+     "iban": "ES00 0000 0000 0000 0000 0004",
+     "clients": ["startup", "botiga", "hotel", "clinica"], "ingres": (900, 3500), "n_ingressos": (3, 5),
+     "concepte": ["Pla de màrqueting digital", "Gestió de xarxes socials", "Campanya de llançament", "Auditoria de marca",
+                  "Estratègia de continguts"],
+     "fixes": [("coworking", "lloguer", "180.00", 21, 0, "Quota de coworking", "moderna", "mensual"),
+               ("telecom", "telefonia_internet", "35.54", 21, 0, "Mòbil i dades", "moderna", "mensual"),
+               ("assessors", "assessoria", "240.00", 21, 0, "Assessorament fiscal i comptable", "minimal", "trimestral")],
+     "variables": [("publicitat", "publicitat", (80, 300), 21, "Anuncis a xarxes socials", "minimal"),
+                   ("tren", "transport", (25, 80), 10, "Bitllet de tren (reunió amb client)", "moderna"),
+                   ("restaurant", "atencions_clients", (40, 80), 10, "Dinar de treball amb client", "classica"),
+                   ("formacio", "formacio_llibres", (90, 250), 21, "Curs en línia", "classica")]},
 ]
 
 # Primers trimestres amb una despesa grossa que deixa el 303 negatiu: el que sobra es compensa al trimestre següent.
@@ -573,7 +588,7 @@ def main():
         seq: dict = {}
         factures, resultats = [], {}
         pendent_303 = Decimal(0)
-        for any_, trim in PERIODES_CARREGATS + [PERIODE_PUJAR]:
+        for any_, trim in [p for p in PERIODES_CARREGATS + [PERIODE_PUJAR] if p >= a.get("alta", (0, 0))]:
             periode = f"{any_}-{trim}T"
             if (a["usuari"], any_, trim) == ("laia", 2026, 1):
                 fq = laia_1t_2026(a)
@@ -594,7 +609,8 @@ def main():
                 n_fitxers += 1
             # resultat esperat
             acumulades = [f for f in factures if f["data"][:4] == str(any_)] + fq
-            c05 = sum((max(Decimal(resultats[f"{any_}-{t}"]["130"]["07"]), Decimal(0)) for t in range(1, trim)), Decimal(0))
+            c05 = sum((max(Decimal(resultats[f"{any_}-{t}"]["130"]["07"]), Decimal(0)) for t in range(1, trim)
+                       if f"{any_}-{t}" in resultats), Decimal(0))
             r = resultats_trimestre(fq, acumulades, pendent_303, c05)
             resultats[f"{any_}-{trim}"] = r
             pendent_303 = Decimal(r["303"]["87"]) + max(-Decimal(r["303"]["71"]), Decimal(0))
@@ -605,7 +621,7 @@ def main():
         for f in factures:
             for k in ("_owner", "_tpl", "_fmt", "adreca_contrapart"):
                 f.pop(k, None)
-        totes["clients"].append({**{k: a[k] for k in ("usuari", "nom", "nif", "activitat")}, "factures": factures, "resultats": resultats})
+        totes["clients"].append({**{k: a[k] for k in ("usuari", "nom", "nif", "activitat", "adreca")}, "factures": factures, "resultats": resultats})
     EXPECTED.write_text(json.dumps(totes, ensure_ascii=False, indent=1), encoding="utf-8")
     print(f"{n_fitxers} fitxers a {OUT}")
     for c in totes["clients"]:
